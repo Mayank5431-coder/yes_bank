@@ -1,18 +1,8 @@
-import {
-  LayoutDashboard, Wand2, FileText, Image, BarChart2,
-  Settings, HelpCircle, LogOut, Bell
-} from 'lucide-react'
+import { Wand2, LogOut } from 'lucide-react'
 
 const NAV = [
   { section: 'Main' },
-  { id: 'studio',    label: 'Content Studio',  icon: Wand2 },
-  { id: 'dashboard', label: 'Dashboard',        icon: LayoutDashboard },
-  { id: 'campaigns', label: 'Campaigns',        icon: FileText },
-  { id: 'assets',    label: 'Media Library',    icon: Image },
-  { id: 'analytics', label: 'Analytics',        icon: BarChart2 },
-  { section: 'System' },
-  { id: 'settings',  label: 'Settings',         icon: Settings },
-  { id: 'help',      label: 'Help & Support',   icon: HelpCircle },
+  { id: 'studio', label: 'Content Studio', icon: Wand2 },
 ]
 
 export default function Sidebar({ activeNav, onNav }) {

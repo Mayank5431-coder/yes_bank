@@ -15,7 +15,6 @@ export default function App() {
         <div className="main-content">
           <Topbar />
           <div className="page-body">
-            <StatsStrip />
             <ContentStudio />
           </div>
         </div>

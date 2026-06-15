@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import {
   Image, User, Package, FileText, MessageSquare, Mail,
   Upload, X, RefreshCw, Download, Sparkles, ChevronRight,
-  Check, SmartphoneNfc, AtSign, Layers
+  Check, SmartphoneNfc, AtSign, Layers, Share2
 } from 'lucide-react'
 import CustomDropdown from './CustomDropdown.jsx'
 import { useToast } from './ToastProvider.jsx'
@@ -44,9 +44,13 @@ const CHANNELS = [
   { id: 'sms',       label: 'SMS',       icon: SmartphoneNfc, color: '#10b981' },
   { id: 'whatsapp',  label: 'WhatsApp',  icon: MessageSquare, color: '#25d366' },
   { id: 'email',     label: 'Email',     icon: Mail,          color: '#f5a623' },
+  { id: 'twitter',   label: 'Twitter',   icon: Share2,        color: '#1da1f2' },
   { id: 'instagram', label: 'Instagram', icon: AtSign,        color: '#e1306c' },
   { id: 'linkedin',  label: 'LinkedIn',  icon: Layers,        color: '#0a66c2' },
 ]
+
+// Poster ad generation is supported only for channels that have backend templates
+const POSTER_CHANNELS = CHANNELS.filter(ch => ['email', 'whatsapp', 'twitter'].includes(ch.id))
 
 /* ── Main Component ── */
 export default function ContentStudio() {
@@ -55,12 +59,13 @@ export default function ContentStudio() {
   /* Form state */
   const [image, setImage]           = useState(null)
   const [imageName, setImageName]   = useState('')
+  const [imageFile, setImageFile]   = useState(null)
   const [dragOver, setDragOver]     = useState(false)
   const [role, setRole]             = useState(null)
   const [product, setProduct]       = useState(null)
   const [context, setContext]       = useState('')
   const [mode, setMode]             = useState('poster')
-  const [channels, setChannels]     = useState(['sms'])
+  const [channels, setChannels]     = useState(['whatsapp'])
   const [loading, setLoading]       = useState(false)
   const [result, setResult]         = useState(null)
   const fileRef = useRef(null)
@@ -73,6 +78,7 @@ export default function ContentStudio() {
     const url = URL.createObjectURL(file)
     setImage(url)
     setImageName(file.name)
+    setImageFile(file)
   }
 
   const handleDrop = (e) => {
@@ -87,49 +93,85 @@ export default function ContentStudio() {
   }
 
   const handleGenerate = async () => {
-    if (mode === 'poster' && !image) {
-      toast('Please upload a background image for the poster.', 'error'); return
-    }
     if (!role) { toast('Please select a target audience role.', 'error'); return }
     if (!product) { toast('Please select a product type.', 'error'); return }
-    if (mode === 'poster' && channels.length === 0) {
-      toast('Please select at least one channel.', 'error'); return
-    }
-
-    setLoading(true); setResult(null)
-    await new Promise(r => setTimeout(r, 2200))
-    setLoading(false)
 
     const roleLabel    = role?.label    || role
     const productLabel = product?.label || product
-    const ch = channels.join(', ')
 
-    if (mode === 'poster') {
-      setResult({
-        type: 'poster',
-        message: `Poster generated for ${roleLabel}s promoting ${productLabel} across ${ch}.`,
-        preview: image,
-      })
-      toast('Poster generated successfully!', 'success')
-    } else if (mode === 'sms') {
-      setResult({
-        type: 'sms',
-        message: `Dear ${roleLabel},\n\nDiscover Yes Bank's exclusive ${productLabel} — tailored for professionals like you. ${context ? context + '\n\n' : ''}Enjoy preferential rates & instant approval.\n\nApply now: yesbank.in | Helpline: 1800-200-8844\n\n-Yes Bank. Experience Our Expertise.`,
-      })
-      toast('SMS content generated!', 'success')
-    } else {
-      setResult({
-        type: 'email',
-        subject: `Exclusive ${productLabel} Offer for ${roleLabel}s | Yes Bank`,
-        message: `Dear Valued Customer,\n\nAs a respected ${roleLabel}, you deserve the best in banking. Yes Bank is pleased to offer you an exclusive ${productLabel} with benefits designed just for you.\n\n${context ? `About your requirement: ${context}\n\n` : ''}✅ Competitive interest rates\n✅ Minimal documentation\n✅ Dedicated relationship manager\n✅ Priority service at all branches\n\nTo apply or know more, visit yesbank.in or call 1800-200-8844.\n\nWarm regards,\nYes Bank Marketing Team`,
-      })
-      toast('Email content generated!', 'success')
+    setLoading(true); setResult(null)
+
+    try {
+      if (mode === 'poster') {
+        if (!imageFile) {
+          toast('Please upload a background image for the poster.', 'error')
+          setLoading(false); return
+        }
+        const posterChannels = channels.filter(c => ['email', 'whatsapp', 'twitter'].includes(c))
+        if (posterChannels.length === 0) {
+          toast('Select Email, WhatsApp or Twitter channel for poster generation.', 'error')
+          setLoading(false); return
+        }
+
+        const ads = []
+        for (const adType of posterChannels) {
+          const formData = new FormData()
+          formData.append('image', imageFile)
+          formData.append('target_audience', roleLabel)
+          formData.append('product_type', productLabel)
+          formData.append('ad_type', adType)
+
+          const res = await fetch('/api/generate/ad', { method: 'POST', body: formData })
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}))
+            throw new Error(err.detail || `Server error ${res.status}`)
+          }
+          const blob = await res.blob()
+          ads.push({ adType, url: URL.createObjectURL(blob) })
+        }
+
+        setResult({ type: 'poster', ads })
+        toast('Ad poster generated!', 'success')
+
+      } else if (mode === 'sms') {
+        const res = await fetch('/api/generate/sms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_role: roleLabel, product_name: productLabel, context }),
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}))
+          throw new Error(err.detail || `Server error ${res.status}`)
+        }
+        const data = await res.json()
+        setResult({ type: 'sms', message: data.sms_text, charCount: data.character_count })
+        toast('SMS content generated!', 'success')
+
+      } else {
+        const res = await fetch('/api/generate/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_role: roleLabel, product_name: productLabel, context }),
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}))
+          throw new Error(err.detail || `Server error ${res.status}`)
+        }
+        const data = await res.json()
+        setResult({ type: 'email', subject: data.subject, message: data.body })
+        toast('Email content generated!', 'success')
+      }
+    } catch (err) {
+      toast(`Generation failed: ${err.message}`, 'error')
+    } finally {
+      setLoading(false)
     }
   }
 
   const handleReset = () => {
-    setImage(null); setImageName(''); setRole(null); setProduct(null)
-    setContext(''); setMode('poster'); setChannels(['sms']); setResult(null)
+    setImage(null); setImageName(''); setImageFile(null)
+    setRole(null); setProduct(null)
+    setContext(''); setMode('poster'); setChannels(['whatsapp']); setResult(null)
     toast('Form reset.', 'info')
   }
 
@@ -238,9 +280,9 @@ export default function ContentStudio() {
               />
               <div style={{ marginTop: 16 }}>
                 <div className="sub-panel">
-                  <div className="sub-panel-label">Select distribution channels for this poster</div>
+                  <div className="sub-panel-label">Select ad format (Email, WhatsApp or Twitter)</div>
                   <div className="channel-grid">
-                    {CHANNELS.map(ch => (
+                    {POSTER_CHANNELS.map(ch => (
                       <ChannelPill
                         key={ch.id}
                         ch={ch}
@@ -437,45 +479,59 @@ function ResultPanel({ result, onCopy }) {
         <div className="card-icon green"><Sparkles size={18} /></div>
         <div>
           <div className="card-title" style={{ color: '#065f46' }}>
-            {result.type === 'poster' ? 'Poster Preview' :
+            {result.type === 'poster' ? 'Generated Ad Poster' :
              result.type === 'sms'    ? 'Generated SMS Content' :
                                         'Generated Email Content'}
           </div>
-          <div className="card-description">Your Yes Bank content is ready to use</div>
+          <div className="card-description">Your YES Bank content is ready to use</div>
         </div>
       </div>
       <div className="card-body">
+
         {result.type === 'poster' && (
-          <div style={{ display: 'flex', gap: 20 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="image-preview-wrap" style={{ marginBottom: 12 }}>
-                <img src={result.preview} alt="Generated poster" />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+            {result.ads.map(({ adType, url }) => (
+              <div key={adType}>
                 <div style={{
-                  position: 'absolute', inset: 0,
-                  background: 'linear-gradient(180deg, rgba(0,48,135,0.35) 0%, transparent 40%, transparent 60%, rgba(0,48,135,0.55) 100%)',
-                  display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
-                  padding: '18px 20px',
+                  fontSize: 11, fontWeight: 700, color: 'var(--yes-blue)',
+                  marginBottom: 8, textTransform: 'uppercase', letterSpacing: 1,
                 }}>
-                  <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
-                    YES BANK — EXPERIENCE OUR EXPERTISE
-                  </div>
-                  <div style={{ color: '#fff', fontSize: 20, fontWeight: 800, lineHeight: 1.2, textShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>
-                    {result.message.split(' promoting ')[1]?.split(' across')[0] || 'Exclusive Offer'}
-                  </div>
-                  <div style={{ color: 'var(--yes-gold-light)', fontSize: 12, marginTop: 6, fontWeight: 600 }}>
-                    Apply today · yesbank.in
-                  </div>
+                  {adType === 'email'    ? 'Email Ad (1920 × 1080)'  :
+                   adType === 'whatsapp' ? 'WhatsApp Ad (1080 × 1920)' :
+                                          'Twitter Ad (1161 × 651)'}
+                </div>
+                <div className="image-preview-wrap" style={{ marginBottom: 10 }}>
+                  <img src={url} alt={`${adType} ad poster`} style={{ objectFit: 'contain' }} />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <a href={url} download={`yes-bank-${adType}-ad.png`} style={{ textDecoration: 'none' }}>
+                    <button className="btn btn-primary">
+                      <Download className="btn-icon" />
+                      Download {adType === 'email' ? 'Email' : adType === 'whatsapp' ? 'WhatsApp' : 'Twitter'} Ad
+                    </button>
+                  </a>
                 </div>
               </div>
-              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                {result.message}
-              </p>
-            </div>
+            ))}
           </div>
         )}
 
         {(result.type === 'sms' || result.type === 'email') && (
           <>
+            {result.type === 'sms' && result.charCount !== undefined && (
+              <div style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span className="badge-pill badge-blue" style={{ borderRadius: 8 }}>
+                  {result.charCount} characters
+                </span>
+                <span className="badge-pill" style={{
+                  borderRadius: 8,
+                  background: result.charCount <= 160 ? '#d1fae5' : '#fef3c7',
+                  color: result.charCount <= 160 ? '#065f46' : '#92400e',
+                }}>
+                  {result.charCount <= 160 ? 'Standard SMS (1 part)' : 'Long SMS (2 parts)'}
+                </span>
+              </div>
+            )}
             {result.type === 'email' && result.subject && (
               <div style={{
                 padding: '10px 14px', background: 'rgba(0,48,135,0.05)',
@@ -494,18 +550,14 @@ function ResultPanel({ result, onCopy }) {
             }}>
               {result.message}
             </pre>
+            <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
+              <button className="btn btn-outline" onClick={copyText}>
+                Copy to Clipboard
+              </button>
+            </div>
           </>
         )}
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn btn-outline" onClick={copyText}>
-            Copy to Clipboard
-          </button>
-          <button className="btn btn-primary">
-            <Download className="btn-icon" />
-            Download
-          </button>
-        </div>
       </div>
     </div>
   )
