@@ -11,7 +11,6 @@ export default function App() {
   return (
     <ToastProvider>
       <div className="layout">
-        <Sidebar activeNav={activeNav} onNav={setActiveNav} />
         <div className="main-content">
           <Topbar />
           <div className="page-body">
